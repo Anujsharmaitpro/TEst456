@@ -1,0 +1,56 @@
+name: Temporary v1.12.2 audit extraction
+
+on:
+  push:
+    branches:
+      - audit/inspect-v1.12.2
+    paths:
+      - .github/workflows/audit-extract-v1.12.2.yml
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout audit branch
+        uses: actions/checkout@v4
+
+      - name: Extract application archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-output/extracted
+          unzip -q CareerForgeAI-v1.12.2.zip -d audit-output/extracted
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path("audit-output/extracted")
+          blocked_names = {"node_modules", ".git", ".cache", "logs"}
+          blocked_suffixes = {".db", ".sqlite", ".sqlite3", ".log", ".pem", ".key"}
+          for path in sorted(root.rglob("*"), reverse=True):
+              rel = path.relative_to(root)
+              if any(part in blocked_names for part in rel.parts):
+                  if path.is_dir():
+                      import shutil
+                      shutil.rmtree(path, ignore_errors=True)
+                  elif path.exists():
+                      path.unlink()
+                  continue
+              if path.is_file() and (path.name.startswith(".env") or path.suffix.lower() in blocked_suffixes):
+                  path.unlink()
+          files = sorted(p for p in root.rglob("*") if p.is_file())
+          with open("audit-output/FILE_INVENTORY.txt", "w", encoding="utf-8") as f:
+              for p in files:
+                  f.write(f"{p.relative_to(root)}\t{p.stat().st_size}\n")
+          print(f"Extracted {len(files)} files")
+          PY
+
+      - name: Upload extracted application for code audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: careerforge-v1.12.2-audit-source
+          path: audit-output/
+          if-no-files-found: error
+          retention-days: 2
