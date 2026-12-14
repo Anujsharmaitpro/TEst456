@@ -1,0 +1,38 @@
+name: Temporary source audit export
+on:
+  push:
+    branches: ["audit/inspect-v1.12.2"]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and prepare source-only audit bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cf-src
+          unzip -q CareerForgeAI-v1.12.2.zip -d /tmp/cf-extract
+          find /tmp/cf-extract -type f \
+            ! -path '*/node_modules/*' ! -path '*/.git/*' \
+            ! -path '*/logs/*' ! -path '*/backups/*' \
+            ! -path '*/data/*' ! -path '*/database/*' \
+            ! -path '*/.env*' ! -iname '*secret*' ! -iname '*credential*' \
+            ! -iname '*.db' ! -iname '*.sqlite*' ! -iname '*.log' \
+            ! -iname '*.pem' ! -iname '*.key' ! -iname '*.pfx' \
+            ! -iname '*.p12' ! -iname '*.cer' ! -iname '*.crt' \
+            -print0 | while IFS= read -r -d '' f; do
+              rel="${f#/tmp/cf-extract/}"
+              mkdir -p "/tmp/cf-src/$(dirname "$rel")"
+              cp "$f" "/tmp/cf-src/$rel"
+            done
+          cd /tmp/cf-src
+          zip -qr "$GITHUB_WORKSPACE/careerforge-source-audit.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: careerforge-source-audit
+          path: careerforge-source-audit.zip
+          retention-days: 1
